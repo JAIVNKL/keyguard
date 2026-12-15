@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KeyGuard — ניהול</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="card">
+  <h1>KeyGuard — ניהול</h1>
+
+  <div id="signedOut">
+    <p class="muted">כניסה עם חשבון המנהל.</p>
+    <button id="signin">התחברות עם Google</button>
+  </div>
+
+  <div id="signedIn" hidden>
+    <p>מחובר: <b id="email"></b> <button id="signout" class="link">התנתקות</button></p>
+    <p id="notadmin" hidden class="error">החשבון הזה אינו חשבון המנהל. אין גישה לניהול.</p>
+
+    <div id="panel" hidden>
+      <h2>משתמשים</h2>
+      <p class="note">חסימה מונעת הורדות, ובעתיד גורמת להסרה אוטומטית של התוכנה במחשב של המשתמש.</p>
+      <table id="users"><thead><tr><th>דוא"ל</th><th>שם</th><th>נראה לאחרונה</th><th>מצב</th><th></th></tr></thead>
+        <tbody id="urows"></tbody></table>
+
+      <h2>גרסה להורדה</h2>
+      <label>מספר גרסה</label>
+      <div class="row"><input id="ver" type="text" placeholder="לדוגמה: 9.3" style="max-width:160px">
+        <button id="saveVer">שמירה</button></div>
+      <label>קובץ ZIP של החבילה</label>
+      <div class="row"><input id="file" type="file" accept=".zip">
+        <button id="upload">העלאה</button></div>
+
+      <h2>סיסמת מנהל אוניברסלית</h2>
+      <p class="note">הסיסמה שתמיד פותחת כל גארד. שינוי כאן ייכנס לתוקף במחשבים בעת ההתחברות הבאה שלהם.</p>
+      <div class="row"><input id="master" type="text" placeholder="סיסמה חדשה" style="max-width:240px">
+        <button id="saveMaster">שמירה</button></div>
+
+      <div id="log"></div>
+    </div>
+  </div>
+
+  <p id="err" class="error" hidden></p>
+  <p class="foot"><a href="index.html">לדף ההורדה</a></p>
+</main>
+
+<script type="module">
+import { signInWithGoogle, signOutUser, onUser, ensureUserDoc, db } from "./app.js";
+import { collection, getDocs, doc, setDoc, updateDoc, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const $ = id => document.getElementById(id);
+const show = (id, on = true) => { $(id).hidden = !on; };
+const log = m => { $("log").textContent = new Date().toLocaleTimeString("he-IL") + "  " + m + "\n" + $("log").textContent; };
+function fail(e) { $("err").hidden = false; $("err").textContent = "שגיאה: " + (e.message || e); }
+
+$("signin").onclick = () => signInWithGoogle().catch(fail);
+$("signout").onclick = () => signOutUser();
+
+onUser(async (user) => {
+  $("err").hidden = true;
+  if (!user) { show("signedOut", true); show("signedIn", false); return; }
+  show("signedOut", false); show("signedIn", true);
+  $("email").textContent = user.email;
+  try { await ensureUserDoc(user); } catch (e) {}
+  // בדיקת הרשאת מנהל: ניסיון לקרוא את רשימת המשתמשים. החוקים בשרת מתירים זאת רק למנהל.
+  try {
+    await loadUsers();
+    show("panel", true); show("notadmin", false);
+  } catch (e) {
+    show("panel", false); show("notadmin", true);
+  }
+});
+
+async function loadUsers() {
+  const snap = await getDocs(collection(db, "users"));
+  const tb = $("urows"); tb.innerHTML = "";
+  snap.forEach(d => {
+    const u = d.data();
+    const seen = u.lastSeen && u.lastSeen.toDate ? u.lastSeen.toDate().toLocaleString("he-IL") : "—";
+    const tr = document.createElement("tr");
+    tr.innerHTML =
+      `<td>${u.email || ""}</td><td>${u.name || ""}</td><td>${seen}</td>` +
+      `<td><span class="pill ${u.blocked ? "on" : "off"}">${u.blocked ? "חסום" : "פעיל"}</span></td>` +
+      `<td><button data-uid="${d.id}" data-blk="${u.blocked ? 1 : 0}">${u.blocked ? "ביטול חסימה" : "חסימה"}</button></td>`;
+    tb.appendChild(tr);
+  });
+  tb.querySelectorAll("button").forEach(b => b.onclick = () => toggleBlock(b.dataset.uid, b.dataset.blk === "1"));
+}
+
+async function toggleBlock(uid, blocked) {
+  try { await updateDoc(doc(db, "users", uid), { blocked: !blocked }); log((blocked ? "בוטלה חסימה" : "נחסם") + ": " + uid); await loadUsers(); }
+  catch (e) { fail(e); }
+}
+
+$("saveVer").onclick = async () => {
+  try { await setDoc(doc(db, "meta", "info"), { latestVersion: $("ver").value.trim(), updatedAt: serverTimestamp() }, { merge: true }); log("גרסה נשמרה"); }
+  catch (e) { fail(e); }
+};
+
+$("upload").onclick = async () => {
+  const f = $("file").files[0];
+  if (!f) { fail("לא נבחר קובץ"); return; }
+  try {
+    const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(f); });
+    await setDoc(doc(db, "downloads", "suite"), { dataB64: b64, size: f.size, version: $("ver").value.trim(), updatedAt: serverTimestamp() });
+    log("הקובץ הועלה (" + Math.round(f.size / 1024) + " ק\"ב)");
+  } catch (e) { fail(e); }
+};
+
+$("saveMaster").onclick = async () => {
+  try { await setDoc(doc(db, "admin", "secret"), { masterPassword: $("master").value, updatedAt: serverTimestamp() }, { merge: true }); log("סיסמת מנהל נשמרה"); $("master").value = ""; }
+  catch (e) { fail(e); }
+};
+</script>
+</body>
+</html>

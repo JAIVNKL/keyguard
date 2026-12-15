@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KeyGuard — הורדה</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="card">
+  <h1>KeyGuard</h1>
+  <p class="muted">מערכת הורדה והפצה. כדי להוריד את התוכנה יש להתחבר עם חשבון Google.</p>
+
+  <div id="signedOut">
+    <div class="spacer"></div>
+    <button id="signin">התחברות עם Google</button>
+  </div>
+
+  <div id="signedIn" hidden>
+    <p>מחובר: <b id="email"></b> <button id="signout" class="link">התנתקות</button></p>
+
+    <div id="allowed" hidden>
+      <h2>הורדה</h2>
+      <p>הגרסה העדכנית: <b id="ver">—</b></p>
+      <button id="download" disabled>הורדת KeyGuard</button>
+      <p class="note">בהורדה ובהתקנה אני מאשר/ת שהתוכנה מתעדכנת מעצמה, שהמנהל יכול להסירה מרחוק,
+        ושמוגדרת בה סיסמת מנהל. ההורדה משויכת לחשבון שלי.</p>
+    </div>
+
+    <p id="blocked" hidden class="error">החשבון שלך חסום על ידי המנהל. ההורדה אינה זמינה.</p>
+    <p id="nofile" hidden class="muted">עדיין לא הועלתה גרסה להורדה.</p>
+  </div>
+
+  <p id="err" class="error" hidden></p>
+  <p class="foot"><a href="admin.html">כניסת מנהל</a></p>
+</main>
+
+<script type="module">
+import { signInWithGoogle, signOutUser, onUser, ensureUserDoc, db } from "./app.js";
+import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const $ = id => document.getElementById(id);
+const show = (id, on = true) => { $(id).hidden = !on; };
+let suite = null;
+
+$("signin").onclick = () => signInWithGoogle().catch(e => fail(e));
+$("signout").onclick = () => signOutUser();
+
+function fail(e) { $("err").hidden = false; $("err").textContent = "שגיאה: " + (e.message || e); }
+
+onUser(async (user) => {
+  $("err").hidden = true;
+  if (!user) { show("signedOut", true); show("signedIn", false); return; }
+  show("signedOut", false); show("signedIn", true);
+  $("email").textContent = user.email;
+  show("allowed", false); show("blocked", false); show("nofile", false);
+  try {
+    const me = await ensureUserDoc(user);
+    if (me.blocked === true) { show("blocked", true); return; }
+    show("allowed", true);
+    const snap = await getDoc(doc(db, "downloads", "suite"));
+    if (!snap.exists()) { show("nofile", true); return; }
+    suite = snap.data();
+    $("ver").textContent = suite.version || "—";
+    $("download").disabled = false;
+  } catch (e) { fail(e); }
+});
+
+$("download").onclick = () => {
+  if (!suite || !suite.dataB64) return;
+  const bin = atob(suite.dataB64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = "KeyGuard-Suite.zip"; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+};
+</script>
+</body>
+</html>
