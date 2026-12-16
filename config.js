@@ -1,12 +1,11 @@
-// פרטי החיבור לפרויקט Firebase.
-// מעתיקים אותם מ-Firebase: Project settings (גלגל השיניים) > General > Your apps > Web app > SDK setup and configuration.
+// פרטי החיבור לפרויקט Firebase (keyguarderonline).
 // הערה: הפרטים האלה אינם סוד. מותר שהם יופיעו באתר ציבורי — הם רק מזהים את הפרויקט,
 // וההרשאות האמיתיות נאכפות בשרת (Security Rules).
 export const firebaseConfig = {
-  apiKey: "PASTE_apiKey",
-  authDomain: "PASTE_authDomain",
-  projectId: "PASTE_projectId",
-  storageBucket: "PASTE_storageBucket",
-  messagingSenderId: "PASTE_messagingSenderId",
-  appId: "PASTE_appId"
+  apiKey: "AIzaSyCZm37jLh191_8egOL-EmCMLsGogT1q8ps",
+  authDomain: "keyguarderonline.firebaseapp.com",
+  projectId: "keyguarderonline",
+  storageBucket: "keyguarderonline.firebasestorage.app",
+  messagingSenderId: "398944395192",
+  appId: "1:398944395192:web:9fc0786e117395980e794d"
 };
