@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>KeyGuard — הורדה</title>
+<title>KeyGuard</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -26,7 +26,13 @@
       <p class="note">בהורדה ובהתקנה אני מאשר/ת שהתוכנה מתעדכנת מעצמה, שהמנהל יכול להסירה מרחוק,
         ושמוגדרת בה סיסמת מנהל. ההורדה משויכת לחשבון שלי.</p>
 
-      <div class="spacer"></div>
+      <h2>הגארדים שלי</h2>
+      <p class="note">כל גארד שחובר לחשבון הזה. אפשר לתת לו כינוי, להשבית אותו ולשים אותו בכמה תיקיות. שינוי נכנס לתוקף תוך 15 דקות, כשהמחשב דולק ומחובר לאינטרנט.</p>
+      <div class="row"><input id="folderName" type="text" placeholder="שם תיקייה חדשה" style="max-width:240px">
+        <button id="addFolder">יצירת תיקייה</button></div>
+      <div id="guards"></div>
+      <p id="log" aria-live="polite"></p>
+
       <h2>קוד חיבור</h2>
       <p class="note">בהתקנת הגארד לחצו "חיבור לחשבון" בלוח הבקרה, והקלידו את הקוד הזה כדי לשייך
         את הגארד לחשבונכם:</p>
@@ -43,11 +49,13 @@
 
 <script type="module">
 import { signInWithGoogle, signOutUser, onUser, ensureUserDoc, ensureEnrollCode, db } from "./app.js";
-import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { guardsView } from "./guards.js";
+import { collection, doc, getDoc, getDocs, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const $ = id => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
-let suite = null;
+let suite = null, view = null;
+$("addFolder").onclick = () => view && view.addFolder($("folderName").value).then(() => { $("folderName").value = ""; });
 
 $("signin").onclick = () => signInWithGoogle().catch(e => fail(e));
 $("signout").onclick = () => signOutUser();
@@ -65,6 +73,17 @@ onUser(async (user) => {
     if (me.blocked === true) { show("blocked", true); return; }
     show("allowed", true);
     try { $("enrollCode").textContent = await ensureEnrollCode(user, me); } catch (e) { /* לא קריטי */ }
+    view = guardsView({
+      host: $("guards"), admin: false, folderPath: ["users", user.uid, "folders"], fail, log: m => { $("log").textContent = m; },
+      load: async () => {
+        const [fs, gs] = await Promise.all([getDocs(collection(db, "users", user.uid, "folders")),
+          getDocs(query(collection(db, "guards"), where("account", "==", user.uid)))]);
+        const folders = []; fs.forEach(d => folders.push({ id: d.id, name: d.data().name || d.id }));
+        const guards = []; gs.forEach(d => guards.push(Object.assign({ id: d.id }, d.data())));
+        return { folders, guards };
+      }
+    });
+    view.refresh();
     const snap = await getDoc(doc(db, "downloads", "suite"));
     if (!snap.exists()) { show("nofile", true); return; }
     suite = snap.data();

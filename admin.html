@@ -26,7 +26,7 @@
         <tbody id="urows"></tbody></table>
 
       <h2>גארדים ותיקיות</h2>
-      <p class="note">כל הגארדים המחוברים, מקובצים לפי תיקייה. תיקייה יכולה להכיל גארדים מכמה חשבונות. "השבת הכול" מכבה את ההגנה בכל גארדי התיקייה בלחיצה אחת; השבתה גורמת לגארד להתנהג כאילו אינו מותקן (הבדיקה התקופתית ממשיכה, כדי לאפשר הפעלה חוזרת). שינוי ייכנס לתוקף אצל הגארד בבדיקה הבאה שלו (עד 15 דקות).</p>
+      <p class="note">גארד יכול להופיע בכמה תיקיות, ומוצג לפי הכינוי שלו. השבתה גורמת לגארד להתנהג כאילו אינו מותקן, ובעל הגארד לא יוכל לבטל אותה. כל שינוי נכנס לתוקף בבדיקה הבאה של הגארד, תוך 15 דקות.</p>
       <div class="row"><input id="folderName" type="text" placeholder="שם תיקייה חדשה" style="max-width:240px">
         <button id="addFolder">יצירת תיקייה</button></div>
       <div id="guards"></div>
@@ -39,9 +39,12 @@
       <div class="row"><input id="file" type="file" accept=".zip">
         <button id="upload">העלאה</button></div>
 
-      <h2>סיסמת מנהל אוניברסלית</h2>
-      <p class="note">הסיסמה שתמיד פותחת כל גארד. שינוי כאן ייכנס לתוקף במחשבים בעת ההתחברות הבאה שלהם.</p>
-      <div class="row"><input id="master" type="text" placeholder="סיסמה חדשה" style="max-width:240px">
+      <h2>סיסמת מאסטר</h2>
+      <p class="note">סיסמה אחת שפותחת כל גארד. היא מגיעה לגארדים שמחוברים לחשבון, מגרסה 10.5 ומעלה, בבדיקה הבאה שלהם (תוך 15 דקות), ומחליפה בהם את הקודמת.
+        לפחות 8 אותיות באנגלית או ספרות, עדיף אקראיות ולא מילה. אותיות גדולות, רווחים וסימנים לא נחשבים.</p>
+      <p id="masterState" class="muted"></p>
+      <div class="row"><input id="master" type="password" autocomplete="new-password" placeholder="סיסמה חדשה" style="max-width:200px">
+        <input id="master2" type="password" autocomplete="new-password" placeholder="שוב" style="max-width:200px">
         <button id="saveMaster">שמירה</button></div>
 
       <div id="log"></div>
@@ -54,7 +57,8 @@
 
 <script type="module">
 import { signInWithGoogle, signOutUser, onUser, ensureUserDoc, db } from "./app.js";
-import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, serverTimestamp }
+import { guardsView, esc, fmtTime } from "./guards.js";
+import { collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteField, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const $ = id => document.getElementById(id);
@@ -74,11 +78,12 @@ onUser(async (user) => {
   // בדיקת הרשאת מנהל: ניסיון לקרוא את רשימת המשתמשים. החוקים בשרת מתירים זאת רק למנהל.
   try {
     await loadUsers();
-    await loadGroups();
-    show("panel", true); show("notadmin", false);
   } catch (e) {
-    show("panel", false); show("notadmin", true);
+    show("panel", false); show("notadmin", true); return;
   }
+  show("panel", true); show("notadmin", false);
+  await view.refresh();
+  try { await spreadMaster(); } catch (e) { fail(e); }
 });
 
 async function loadUsers() {
@@ -86,12 +91,11 @@ async function loadUsers() {
   const tb = $("urows"); tb.innerHTML = "";
   snap.forEach(d => {
     const u = d.data();
-    const seen = u.lastSeen && u.lastSeen.toDate ? u.lastSeen.toDate().toLocaleString("he-IL") : "—";
     const tr = document.createElement("tr");
     tr.innerHTML =
-      `<td>${u.email || ""}</td><td>${u.name || ""}</td><td>${seen}</td>` +
+      `<td>${esc(u.email)}</td><td>${esc(u.name)}</td><td>${esc(fmtTime(u.lastSeen))}</td>` +
       `<td><span class="pill ${u.blocked ? "on" : "off"}">${u.blocked ? "חסום" : "פעיל"}</span></td>` +
-      `<td><button data-uid="${d.id}" data-blk="${u.blocked ? 1 : 0}">${u.blocked ? "ביטול חסימה" : "חסימה"}</button></td>`;
+      `<td><button data-uid="${esc(d.id)}" data-blk="${u.blocked ? 1 : 0}">${u.blocked ? "ביטול חסימה" : "חסימה"}</button></td>`;
     tb.appendChild(tr);
   });
   tb.querySelectorAll("button").forEach(b => b.onclick = () => toggleBlock(b.dataset.uid, b.dataset.blk === "1"));
@@ -103,94 +107,17 @@ async function toggleBlock(uid, blocked) {
 }
 
 // ===== גארדים ותיקיות =====
-let emailByUid = {};
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmtSeen = ts => (ts && ts.toDate ? ts.toDate().toLocaleString("he-IL") : "—");
-
-async function loadGroups() {
-  emailByUid = {};
-  try { (await getDocs(collection(db, "users"))).forEach(d => emailByUid[d.id] = (d.data().email || "")); } catch (e) {}
-  const [fsnap, gsnap] = await Promise.all([getDocs(collection(db, "folders")), getDocs(collection(db, "guards"))]);
-  const folders = []; fsnap.forEach(d => folders.push({ id: d.id, name: d.data().name || d.id }));
-  const guards = []; gsnap.forEach(d => guards.push(Object.assign({ id: d.id }, d.data())));
-  renderGroups(folders, guards);
-}
-
-function renderGroups(folders, guards) {
-  const host = $("guards"); host.innerHTML = "";
-  const groups = folders.map(f => ({ id: f.id, name: f.name, guards: [] }));
-  const noFolder = { id: null, name: "ללא תיקייה", guards: [] };
-  const byId = {}; groups.forEach(g => byId[g.id] = g);
-  guards.forEach(g => { (g.folder && byId[g.folder] ? byId[g.folder] : noFolder).guards.push(g); });
-  const all = groups.concat([noFolder]);
-  const folderOpts = `<option value="">ללא תיקייה</option>` + folders.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join("");
-
-  if (!all.some(g => g.guards.length)) { host.innerHTML = `<p class="muted">אין עדיין גארדים מחוברים.</p>`; return; }
-
-  all.forEach(grp => {
-    if (grp.id === null && grp.guards.length === 0) return;
-    const box = document.createElement("div"); box.className = "folder";
-    const head = `<div class="folder-head"><b>${esc(grp.name)}</b> · ${grp.guards.length} גארדים` +
-      (grp.id !== null ? ` <button data-fdis="${grp.id}">השבת הכול</button> <button data-fen="${grp.id}">הפעל הכול</button> <button class="link" data-fdel="${grp.id}">מחק תיקייה</button>` : ``) + `</div>`;
-    let rows = "";
-    grp.guards.forEach(g => {
-      const em = emailByUid[g.account] || g.account || "";
-      const dis = g.disabled === true;
-      rows += `<div class="guard-row"><span class="gname">${esc(g.name || g.id)}</span>` +
-        `<span class="gmeta">חשבון: ${esc(em)}</span><span class="gmeta">גרסה ${esc(String(g.version || "?"))}</span>` +
-        `<span class="gmeta">נראה ${fmtSeen(g.lastSeen)}</span>` +
-        `<span class="pill ${dis ? "on" : "off"}">${dis ? "מושבת" : "פעיל"}</span>` +
-        `<button data-gtog="${g.id}" data-cur="${dis ? 1 : 0}">${dis ? "הפעלה" : "השבתה"}</button>` +
-        `<select data-gmove="${g.id}">${folderOpts}</select></div>`;
-    });
-    box.innerHTML = head + rows; host.appendChild(box);
-    box.querySelectorAll("select[data-gmove]").forEach(sel => {
-      const g = grp.guards.find(x => x.id === sel.dataset.gmove);
-      sel.value = (g && g.folder) ? g.folder : "";
-      sel.onchange = () => moveGuard(sel.dataset.gmove, sel.value);
-    });
-    box.querySelectorAll("button[data-gtog]").forEach(b => b.onclick = () => toggleGuard(b.dataset.gtog, b.dataset.cur === "1"));
-    box.querySelectorAll("button[data-fdis]").forEach(b => b.onclick = () => setFolderDisabled(b.dataset.fdis, true));
-    box.querySelectorAll("button[data-fen]").forEach(b => b.onclick = () => setFolderDisabled(b.dataset.fen, false));
-    box.querySelectorAll("button[data-fdel]").forEach(b => b.onclick = () => delFolder(b.dataset.fdel));
-  });
-}
-
-async function toggleGuard(gid, cur) {
-  try { await updateDoc(doc(db, "guards", gid), { disabled: !cur }); log((cur ? "הופעל" : "הושבת") + " גארד: " + gid); await loadGroups(); }
-  catch (e) { fail(e); }
-}
-async function moveGuard(gid, folderId) {
-  try { await updateDoc(doc(db, "guards", gid), { folder: folderId || null }); log("גארד הועבר לתיקייה"); await loadGroups(); }
-  catch (e) { fail(e); }
-}
-async function setFolderDisabled(folderId, disabled) {
-  try {
-    const gsnap = await getDocs(collection(db, "guards"));
-    const jobs = []; gsnap.forEach(d => { if (d.data().folder === folderId) jobs.push(updateDoc(doc(db, "guards", d.id), { disabled })); });
-    await Promise.all(jobs);
-    log((disabled ? "הושבתו" : "הופעלו") + " " + jobs.length + " גארדים בתיקייה");
-    await loadGroups();
-  } catch (e) { fail(e); }
-}
-async function delFolder(folderId) {
-  try {
-    const gsnap = await getDocs(collection(db, "guards"));
-    const jobs = []; gsnap.forEach(d => { if (d.data().folder === folderId) jobs.push(updateDoc(doc(db, "guards", d.id), { folder: null })); });
-    await Promise.all(jobs);
-    await deleteDoc(doc(db, "folders", folderId));
-    log("תיקייה נמחקה"); await loadGroups();
-  } catch (e) { fail(e); }
-}
-$("addFolder").onclick = async () => {
-  const name = $("folderName").value.trim();
-  if (!name) { fail("יש להקליד שם תיקייה"); return; }
-  try {
-    const id = doc(collection(db, "folders")).id;
-    await setDoc(doc(db, "folders", id), { name, createdAt: serverTimestamp() });
-    $("folderName").value = ""; log("תיקייה נוצרה: " + name); await loadGroups();
-  } catch (e) { fail(e); }
-};
+const view = guardsView({
+  host: $("guards"), admin: true, folderPath: ["folders"], log, fail,
+  load: async () => {
+    const [us, fs, gs] = await Promise.all(["users", "folders", "guards"].map(c => getDocs(collection(db, c))));
+    const emailByUid = {}; us.forEach(d => emailByUid[d.id] = d.data().email || "");
+    const folders = []; fs.forEach(d => folders.push({ id: d.id, name: d.data().name || d.id }));
+    const guards = []; gs.forEach(d => guards.push(Object.assign({ id: d.id }, d.data())));
+    return { folders, guards, emailByUid };
+  }
+});
+$("addFolder").onclick = () => view.addFolder($("folderName").value).then(() => { $("folderName").value = ""; });
 
 $("saveVer").onclick = async () => {
   try { await setDoc(doc(db, "meta", "info"), { latestVersion: $("ver").value.trim(), updatedAt: serverTimestamp() }, { merge: true }); log("גרסה נשמרה"); }
@@ -207,9 +134,40 @@ $("upload").onclick = async () => {
   } catch (e) { fail(e); }
 };
 
+// ===== סיסמת מאסטר =====
+// הסיסמה עצמה לא נשמרת ולא נשלחת: רק טביעת אצבע מלוחה ואיטית, באותו חישוב בדיוק שהגארד עושה (MasterKey.cs).
+const MASTER_MIN = 8, MASTER_ITER = 100000;
+const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+async function masterHash(normalized) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(normalized), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-1", salt, iterations: MASTER_ITER }, key, 160);
+  return [MASTER_ITER, normalized.length, b64(salt), b64(bits)].join("|");
+}
+
+// מעתיק את טביעת האצבע לכל גארד שעדיין אין לו אותה. רץ גם בכל כניסה לדף, בשביל גארדים שחוברו מאז.
+async function spreadMaster() {
+  const snap = await getDoc(doc(db, "admin", "secret"));
+  const master = snap.exists() ? snap.data().master : null;
+  if (!master) { $("masterState").textContent = "עדיין לא נקבעה סיסמה מהאתר. הגארדים משתמשים בסיסמה שבתוך החבילה."; return; }
+  const jobs = [];
+  (await getDocs(collection(db, "guards"))).forEach(d => { if (d.data().master !== master) jobs.push(updateDoc(doc(db, "guards", d.id), { master })); });
+  await Promise.all(jobs);
+  $("masterState").textContent = "נקבעה סיסמה מהאתר (" + Number(master.split("|")[1]) + " תווים).";
+  if (jobs.length) log("סיסמת המאסטר נשלחה ל-" + jobs.length + " גארדים");
+}
+
 $("saveMaster").onclick = async () => {
-  try { await setDoc(doc(db, "admin", "secret"), { masterPassword: $("master").value, updatedAt: serverTimestamp() }, { merge: true }); log("סיסמת מנהל נשמרה"); $("master").value = ""; }
-  catch (e) { fail(e); }
+  const typed = $("master").value, n = typed.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (typed !== $("master2").value) { fail("שתי ההקלדות אינן זהות"); return; }
+  if (n.length < MASTER_MIN || n.length > 64) { fail("צריך לפחות " + MASTER_MIN + " אותיות באנגלית וספרות (נספרו " + n.length + ")"); return; }
+  if (new Set(n).size < 5) { fail("יש יותר מדי חזרות. בחרו סיסמה מגוונת יותר"); return; }
+  try {
+    await setDoc(doc(db, "admin", "secret"), { master: await masterHash(n), masterPassword: deleteField(), updatedAt: serverTimestamp() }, { merge: true });
+    $("master").value = $("master2").value = ""; $("err").hidden = true;
+    log("סיסמת המאסטר נשמרה");
+    await spreadMaster();
+  } catch (e) { fail(e); }
 };
 </script>
 </body>
