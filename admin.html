@@ -25,6 +25,12 @@
       <table id="users"><thead><tr><th>דוא"ל</th><th>שם</th><th>נראה לאחרונה</th><th>מצב</th><th></th></tr></thead>
         <tbody id="urows"></tbody></table>
 
+      <h2>גארדים ותיקיות</h2>
+      <p class="note">כל הגארדים המחוברים, מקובצים לפי תיקייה. תיקייה יכולה להכיל גארדים מכמה חשבונות. "השבת הכול" מכבה את ההגנה בכל גארדי התיקייה בלחיצה אחת; השבתה גורמת לגארד להתנהג כאילו אינו מותקן (הבדיקה התקופתית ממשיכה, כדי לאפשר הפעלה חוזרת). שינוי ייכנס לתוקף אצל הגארד בבדיקה הבאה שלו (עד 15 דקות).</p>
+      <div class="row"><input id="folderName" type="text" placeholder="שם תיקייה חדשה" style="max-width:240px">
+        <button id="addFolder">יצירת תיקייה</button></div>
+      <div id="guards"></div>
+
       <h2>גרסה להורדה</h2>
       <label>מספר גרסה</label>
       <div class="row"><input id="ver" type="text" placeholder="לדוגמה: 9.3" style="max-width:160px">
@@ -48,7 +54,7 @@
 
 <script type="module">
 import { signInWithGoogle, signOutUser, onUser, ensureUserDoc, db } from "./app.js";
-import { collection, getDocs, doc, setDoc, updateDoc, serverTimestamp }
+import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const $ = id => document.getElementById(id);
@@ -68,6 +74,7 @@ onUser(async (user) => {
   // בדיקת הרשאת מנהל: ניסיון לקרוא את רשימת המשתמשים. החוקים בשרת מתירים זאת רק למנהל.
   try {
     await loadUsers();
+    await loadGroups();
     show("panel", true); show("notadmin", false);
   } catch (e) {
     show("panel", false); show("notadmin", true);
@@ -94,6 +101,96 @@ async function toggleBlock(uid, blocked) {
   try { await updateDoc(doc(db, "users", uid), { blocked: !blocked }); log((blocked ? "בוטלה חסימה" : "נחסם") + ": " + uid); await loadUsers(); }
   catch (e) { fail(e); }
 }
+
+// ===== גארדים ותיקיות =====
+let emailByUid = {};
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtSeen = ts => (ts && ts.toDate ? ts.toDate().toLocaleString("he-IL") : "—");
+
+async function loadGroups() {
+  emailByUid = {};
+  try { (await getDocs(collection(db, "users"))).forEach(d => emailByUid[d.id] = (d.data().email || "")); } catch (e) {}
+  const [fsnap, gsnap] = await Promise.all([getDocs(collection(db, "folders")), getDocs(collection(db, "guards"))]);
+  const folders = []; fsnap.forEach(d => folders.push({ id: d.id, name: d.data().name || d.id }));
+  const guards = []; gsnap.forEach(d => guards.push(Object.assign({ id: d.id }, d.data())));
+  renderGroups(folders, guards);
+}
+
+function renderGroups(folders, guards) {
+  const host = $("guards"); host.innerHTML = "";
+  const groups = folders.map(f => ({ id: f.id, name: f.name, guards: [] }));
+  const noFolder = { id: null, name: "ללא תיקייה", guards: [] };
+  const byId = {}; groups.forEach(g => byId[g.id] = g);
+  guards.forEach(g => { (g.folder && byId[g.folder] ? byId[g.folder] : noFolder).guards.push(g); });
+  const all = groups.concat([noFolder]);
+  const folderOpts = `<option value="">ללא תיקייה</option>` + folders.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join("");
+
+  if (!all.some(g => g.guards.length)) { host.innerHTML = `<p class="muted">אין עדיין גארדים מחוברים.</p>`; return; }
+
+  all.forEach(grp => {
+    if (grp.id === null && grp.guards.length === 0) return;
+    const box = document.createElement("div"); box.className = "folder";
+    const head = `<div class="folder-head"><b>${esc(grp.name)}</b> · ${grp.guards.length} גארדים` +
+      (grp.id !== null ? ` <button data-fdis="${grp.id}">השבת הכול</button> <button data-fen="${grp.id}">הפעל הכול</button> <button class="link" data-fdel="${grp.id}">מחק תיקייה</button>` : ``) + `</div>`;
+    let rows = "";
+    grp.guards.forEach(g => {
+      const em = emailByUid[g.account] || g.account || "";
+      const dis = g.disabled === true;
+      rows += `<div class="guard-row"><span class="gname">${esc(g.name || g.id)}</span>` +
+        `<span class="gmeta">חשבון: ${esc(em)}</span><span class="gmeta">גרסה ${esc(String(g.version || "?"))}</span>` +
+        `<span class="gmeta">נראה ${fmtSeen(g.lastSeen)}</span>` +
+        `<span class="pill ${dis ? "on" : "off"}">${dis ? "מושבת" : "פעיל"}</span>` +
+        `<button data-gtog="${g.id}" data-cur="${dis ? 1 : 0}">${dis ? "הפעלה" : "השבתה"}</button>` +
+        `<select data-gmove="${g.id}">${folderOpts}</select></div>`;
+    });
+    box.innerHTML = head + rows; host.appendChild(box);
+    box.querySelectorAll("select[data-gmove]").forEach(sel => {
+      const g = grp.guards.find(x => x.id === sel.dataset.gmove);
+      sel.value = (g && g.folder) ? g.folder : "";
+      sel.onchange = () => moveGuard(sel.dataset.gmove, sel.value);
+    });
+    box.querySelectorAll("button[data-gtog]").forEach(b => b.onclick = () => toggleGuard(b.dataset.gtog, b.dataset.cur === "1"));
+    box.querySelectorAll("button[data-fdis]").forEach(b => b.onclick = () => setFolderDisabled(b.dataset.fdis, true));
+    box.querySelectorAll("button[data-fen]").forEach(b => b.onclick = () => setFolderDisabled(b.dataset.fen, false));
+    box.querySelectorAll("button[data-fdel]").forEach(b => b.onclick = () => delFolder(b.dataset.fdel));
+  });
+}
+
+async function toggleGuard(gid, cur) {
+  try { await updateDoc(doc(db, "guards", gid), { disabled: !cur }); log((cur ? "הופעל" : "הושבת") + " גארד: " + gid); await loadGroups(); }
+  catch (e) { fail(e); }
+}
+async function moveGuard(gid, folderId) {
+  try { await updateDoc(doc(db, "guards", gid), { folder: folderId || null }); log("גארד הועבר לתיקייה"); await loadGroups(); }
+  catch (e) { fail(e); }
+}
+async function setFolderDisabled(folderId, disabled) {
+  try {
+    const gsnap = await getDocs(collection(db, "guards"));
+    const jobs = []; gsnap.forEach(d => { if (d.data().folder === folderId) jobs.push(updateDoc(doc(db, "guards", d.id), { disabled })); });
+    await Promise.all(jobs);
+    log((disabled ? "הושבתו" : "הופעלו") + " " + jobs.length + " גארדים בתיקייה");
+    await loadGroups();
+  } catch (e) { fail(e); }
+}
+async function delFolder(folderId) {
+  try {
+    const gsnap = await getDocs(collection(db, "guards"));
+    const jobs = []; gsnap.forEach(d => { if (d.data().folder === folderId) jobs.push(updateDoc(doc(db, "guards", d.id), { folder: null })); });
+    await Promise.all(jobs);
+    await deleteDoc(doc(db, "folders", folderId));
+    log("תיקייה נמחקה"); await loadGroups();
+  } catch (e) { fail(e); }
+}
+$("addFolder").onclick = async () => {
+  const name = $("folderName").value.trim();
+  if (!name) { fail("יש להקליד שם תיקייה"); return; }
+  try {
+    const id = doc(collection(db, "folders")).id;
+    await setDoc(doc(db, "folders", id), { name, createdAt: serverTimestamp() });
+    $("folderName").value = ""; log("תיקייה נוצרה: " + name); await loadGroups();
+  } catch (e) { fail(e); }
+};
 
 $("saveVer").onclick = async () => {
   try { await setDoc(doc(db, "meta", "info"), { latestVersion: $("ver").value.trim(), updatedAt: serverTimestamp() }, { merge: true }); log("גרסה נשמרה"); }
