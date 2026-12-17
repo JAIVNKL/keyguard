@@ -45,7 +45,8 @@
       <p id="masterState" class="muted"></p>
       <div class="row"><input id="master" type="password" autocomplete="new-password" placeholder="סיסמה חדשה" style="max-width:200px">
         <input id="master2" type="password" autocomplete="new-password" placeholder="שוב" style="max-width:200px">
-        <button id="saveMaster">שמירה</button></div>
+        <button id="saveMaster">שמירה</button>
+        <button id="builtinMaster" class="secondary">חזרה לסיסמה שבחבילה</button></div>
 
       <div id="log"></div>
     </div>
@@ -150,11 +151,13 @@ async function spreadMaster() {
   const snap = await getDoc(doc(db, "admin", "secret"));
   const master = snap.exists() ? snap.data().master : null;
   if (!master) { $("masterState").textContent = "עדיין לא נקבעה סיסמה מהאתר. הגארדים משתמשים בסיסמה שבתוך החבילה."; return; }
+  const builtin = master === "builtin";
   const jobs = [];
   (await getDocs(collection(db, "guards"))).forEach(d => { if (d.data().master !== master) jobs.push(updateDoc(doc(db, "guards", d.id), { master })); });
   await Promise.all(jobs);
-  $("masterState").textContent = "נקבעה סיסמה מהאתר (" + Number(master.split("|")[1]) + " תווים).";
-  if (jobs.length) log("סיסמת המאסטר נשלחה ל-" + jobs.length + " גארדים");
+  $("masterState").textContent = builtin ? "הגארדים חוזרים לסיסמה שבתוך החבילה (בבדיקה הבאה של כל אחד)."
+    : "נקבעה סיסמה מהאתר (" + Number(master.split("|")[1]) + " תווים).";
+  if (jobs.length) log((builtin ? "החזרה לסיסמה שבחבילה נשלחה ל-" : "סיסמת המאסטר נשלחה ל-") + jobs.length + " גארדים");
 }
 
 $("saveMaster").onclick = async () => {
@@ -166,6 +169,16 @@ $("saveMaster").onclick = async () => {
     await setDoc(doc(db, "admin", "secret"), { master: await masterHash(n), masterPassword: deleteField(), updatedAt: serverTimestamp() }, { merge: true });
     $("master").value = $("master2").value = ""; $("err").hidden = true;
     log("סיסמת המאסטר נשמרה");
+    await spreadMaster();
+  } catch (e) { fail(e); }
+};
+
+$("builtinMaster").onclick = async () => {
+  if (!confirm("להחזיר את כל הגארדים לסיסמת המאסטר שבתוך החבילה? הסיסמה שנקבעה באתר תפסיק לפתוח אותם.")) return;
+  try {
+    await setDoc(doc(db, "admin", "secret"), { master: "builtin", masterPassword: deleteField(), updatedAt: serverTimestamp() }, { merge: true });
+    $("err").hidden = true;
+    log("הגארדים יחזרו לסיסמה שבחבילה");
     await spreadMaster();
   } catch (e) { fail(e); }
 };
