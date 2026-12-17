@@ -74,7 +74,8 @@ onUser(async (user) => {
     show("allowed", true);
     try { $("enrollCode").textContent = await ensureEnrollCode(user, me); } catch (e) { /* לא קריטי */ }
     view = guardsView({
-      host: $("guards"), admin: false, folderPath: ["users", user.uid, "folders"], fail, log: m => { $("log").textContent = m; },
+      host: $("guards"), admin: false, folderPath: ["users", user.uid, "folders"], log: m => { $("log").textContent = m; },
+      fail: e => { $("log").textContent = "הפעולה לא הצליחה. נסו לרענן את הדף מאוחר יותר."; console.warn(e); },
       load: async () => {
         const [fs, gs] = await Promise.all([getDocs(collection(db, "users", user.uid, "folders")),
           getDocs(query(collection(db, "guards"), where("account", "==", user.uid)))]);
