@@ -28,4 +28,7 @@ th { color:var(--muted); font-weight:600; }
 .pill.off { background:rgba(22,163,74,.15); color:#86efac; }
 .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
 .spacer { height:14px; }
+.code-box { text-align:center; }
+.code-box b { display:inline-block; font-family:Consolas,"Courier New",monospace; font-size:28px;
+  letter-spacing:6px; padding:10px 18px; border:1px dashed var(--muted); border-radius:10px; }
 #log { font-size:13px; color:var(--muted); margin-top:10px; white-space:pre-wrap; }

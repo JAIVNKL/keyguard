@@ -25,6 +25,12 @@
       <button id="download" disabled>הורדת KeyGuard</button>
       <p class="note">בהורדה ובהתקנה אני מאשר/ת שהתוכנה מתעדכנת מעצמה, שהמנהל יכול להסירה מרחוק,
         ושמוגדרת בה סיסמת מנהל. ההורדה משויכת לחשבון שלי.</p>
+
+      <div class="spacer"></div>
+      <h2>קוד חיבור</h2>
+      <p class="note">בהתקנת הגארד לחצו "חיבור לחשבון" בלוח הבקרה, והקלידו את הקוד הזה כדי לשייך
+        את הגארד לחשבונכם:</p>
+      <p class="code-box"><b id="enrollCode">—</b></p>
     </div>
 
     <p id="blocked" hidden class="error">החשבון שלך חסום על ידי המנהל. ההורדה אינה זמינה.</p>
@@ -36,7 +42,7 @@
 </main>
 
 <script type="module">
-import { signInWithGoogle, signOutUser, onUser, ensureUserDoc, db } from "./app.js";
+import { signInWithGoogle, signOutUser, onUser, ensureUserDoc, ensureEnrollCode, db } from "./app.js";
 import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const $ = id => document.getElementById(id);
@@ -58,6 +64,7 @@ onUser(async (user) => {
     const me = await ensureUserDoc(user);
     if (me.blocked === true) { show("blocked", true); return; }
     show("allowed", true);
+    try { $("enrollCode").textContent = await ensureEnrollCode(user, me); } catch (e) { /* לא קריטי */ }
     const snap = await getDoc(doc(db, "downloads", "suite"));
     if (!snap.exists()) { show("nofile", true); return; }
     suite = snap.data();
