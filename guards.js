@@ -7,6 +7,11 @@ import { collection, doc, setDoc, updateDoc, deleteDoc, serverTimestamp }
 export const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const fmtTime = ts => (ts && ts.toDate ? ts.toDate().toLocaleString("he-IL") : "—");
 const titleOf = g => g.nickname || g.name || g.id;
+const ms = t => (t && t.toMillis ? t.toMillis() : 0);
+const HOUR = 3600e3, WEEK = 7 * 24 * HOUR;
+// "הוסר" = ההסרה דיווחה לשרת, והגארד לא נראה מאז. "לא מחובר" = לא נראה יותר משעה (בדיקה כל 15 דקות).
+const removedOf = g => g.removed === true && ms(g.lastSeen) <= ms(g.removedAt);
+const staleOf = g => Date.now() - ms(g.lastSeen) > HOUR;
 
 // opts: host, admin, folderPath (מערך נתיב האוסף), load() => { folders, guards, emailByUid }, log(msg), fail(err)
 export function guardsView(opts) {
@@ -23,6 +28,7 @@ export function guardsView(opts) {
   const foldersPatch = ids => admin ? { folders: ids, folder: null } : { userFolders: ids };
   const disabledPatch = off => admin ? { disabled: off, adminLock: off } : { disabled: off };
   const canToggle = g => admin || g.adminLock !== true;
+  const canDelete = g => admin || removedOf(g) || Date.now() - ms(g.lastSeen) > WEEK; // כמו בחוקי השרת
 
   async function act(message, jobs) {
     try { await Promise.all(jobs); log(message); } catch (e) { fail(e); }
@@ -42,8 +48,11 @@ export function guardsView(opts) {
         (g.nickname ? ` <small class="gmeta">${esc(g.name || "")}</small>` : "") + `</span>` +
       (admin ? `<span class="gmeta">חשבון: ${esc(data.emailByUid[g.account] || g.account)}</span>` : "") +
       `<span class="gmeta">גרסה ${esc(g.version || "?")}</span><span class="gmeta">נראה ${esc(fmtTime(g.lastSeen))}</span>` +
-      `<span class="pill ${off ? "on" : "off"}">${off ? (g.adminLock === true ? "מושבת על ידי המנהל" : "מושבת") : "פעיל"}</span>` +
-      `<span class="gactions"><button data-a="toggle" data-g="${esc(g.id)}"${canToggle(g) ? "" : " disabled"}>${off ? "הפעלה" : "השבתה"}</button>` +
+      (removedOf(g) ? `<span class="pill gone">הוסר מהמחשב</span>`
+        : `<span class="pill ${off ? "on" : "off"}">${off ? (g.adminLock === true ? "מושבת על ידי המנהל" : "מושבת") : "פעיל"}</span>` +
+          (staleOf(g) ? `<span class="pill gone">לא מחובר</span>` : "")) +
+      `<span class="gactions">` + (removedOf(g) ? "" : `<button data-a="toggle" data-g="${esc(g.id)}"${canToggle(g) ? "" : " disabled"}>${off ? "הפעלה" : "השבתה"}</button>`) +
+      (canDelete(g) ? `<button class="link" data-a="forget" data-g="${esc(g.id)}">מחיקה מהרשימה</button>` : "") +
       `<button class="link" data-a="nick" data-g="${esc(g.id)}">כינוי</button>` +
       `<details data-key="${esc(key)}"${open.has(key) ? " open" : ""}><summary>תיקיות</summary><div class="checks">${boxes}</div></details></span></div>`;
   }
@@ -76,6 +85,9 @@ export function guardsView(opts) {
         const off = g.disabled !== true;
         return act((off ? "הושבת: " : "הופעל: ") + titleOf(g), [update(g, disabledPatch(off))]);
       }
+      case "forget":
+        if (!confirm("למחוק את " + titleOf(g) + " מהרשימה?" + (removedOf(g) ? "" : "\nאם הוא עדיין מותקן, הוא יפסיק להתחבר לחשבון עד שיחובר מחדש."))) return;
+        return act("נמחק מהרשימה: " + titleOf(g), [deleteDoc(doc(db, "guards", g.id))]);
       case "nick": {
         const v = prompt("כינוי לגארד " + (g.name || "") + " (ריק = בלי כינוי):", g.nickname || "");
         if (v === null) return;

@@ -28,6 +28,7 @@ th { color:var(--muted); font-weight:600; }
 .pill { padding:2px 10px; border-radius:999px; font-size:12px; }
 .pill.on { background:rgba(239,68,68,.15); color:#fca5a5; }
 .pill.off { background:rgba(22,163,74,.15); color:#86efac; }
+.pill.gone { background:rgba(148,163,184,.18); color:#cbd5e1; }
 .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
 .spacer { height:14px; }
 .code-box { text-align:center; }
