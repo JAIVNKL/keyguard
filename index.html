@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main class="card">
+<main class="card wide">
   <h1>KeyGuard</h1>
   <p class="muted">מערכת הורדה והפצה. כדי להוריד את התוכנה יש להתחבר עם חשבון Google.</p>
 
@@ -28,8 +28,6 @@
 
       <h2>הגארדים שלי</h2>
       <p class="note">כל גארד שחובר לחשבון הזה. אפשר לתת לו כינוי, להשבית אותו ולשים אותו בכמה תיקיות. שינוי נכנס לתוקף תוך 15 דקות, כשהמחשב דולק ומחובר לאינטרנט.</p>
-      <div class="row"><input id="folderName" type="text" placeholder="שם תיקייה חדשה" style="max-width:240px">
-        <button id="addFolder">יצירת תיקייה</button></div>
       <div id="guards"></div>
       <p id="log" aria-live="polite"></p>
 
@@ -55,7 +53,6 @@ import { collection, doc, getDoc, getDocs, query, where } from "https://www.gsta
 const $ = id => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
 let suite = null, view = null;
-$("addFolder").onclick = () => view && view.addFolder($("folderName").value).then(() => { $("folderName").value = ""; });
 
 $("signin").onclick = () => signInWithGoogle().catch(e => fail(e));
 $("signout").onclick = () => signOutUser();
@@ -79,7 +76,7 @@ onUser(async (user) => {
       load: async () => {
         const [fs, gs] = await Promise.all([getDocs(collection(db, "users", user.uid, "folders")),
           getDocs(query(collection(db, "guards"), where("account", "==", user.uid)))]);
-        const folders = []; fs.forEach(d => folders.push({ id: d.id, name: d.data().name || d.id }));
+        const folders = []; fs.forEach(d => folders.push({ id: d.id, name: d.data().name || d.id, parent: d.data().parent || null }));
         const guards = []; gs.forEach(d => guards.push(Object.assign({ id: d.id }, d.data())));
         return { folders, guards };
       }

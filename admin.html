@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main class="card">
+<main class="card wide">
   <h1>KeyGuard — ניהול</h1>
 
   <div id="signedOut">
@@ -27,8 +27,6 @@
 
       <h2>גארדים ותיקיות</h2>
       <p class="note">גארד יכול להופיע בכמה תיקיות, ומוצג לפי הכינוי שלו. השבתה גורמת לגארד להתנהג כאילו אינו מותקן, ובעל הגארד לא יוכל לבטל אותה. כל שינוי נכנס לתוקף בבדיקה הבאה של הגארד, תוך 15 דקות.</p>
-      <div class="row"><input id="folderName" type="text" placeholder="שם תיקייה חדשה" style="max-width:240px">
-        <button id="addFolder">יצירת תיקייה</button></div>
       <div id="guards"></div>
 
       <h2>גרסה להורדה</h2>
@@ -113,12 +111,11 @@ const view = guardsView({
   load: async () => {
     const [us, fs, gs] = await Promise.all(["users", "folders", "guards"].map(c => getDocs(collection(db, c))));
     const emailByUid = {}; us.forEach(d => emailByUid[d.id] = d.data().email || "");
-    const folders = []; fs.forEach(d => folders.push({ id: d.id, name: d.data().name || d.id }));
+    const folders = []; fs.forEach(d => folders.push({ id: d.id, name: d.data().name || d.id, parent: d.data().parent || null }));
     const guards = []; gs.forEach(d => guards.push(Object.assign({ id: d.id }, d.data())));
     return { folders, guards, emailByUid };
   }
 });
-$("addFolder").onclick = () => view.addFolder($("folderName").value).then(() => { $("folderName").value = ""; });
 
 $("saveVer").onclick = async () => {
   try { await setDoc(doc(db, "meta", "info"), { latestVersion: $("ver").value.trim(), updatedAt: serverTimestamp() }, { merge: true }); log("גרסה נשמרה"); }
