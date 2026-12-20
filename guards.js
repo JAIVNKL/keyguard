@@ -256,8 +256,23 @@ export function guardsView(opts) {
       "  ·  לחיצה כפולה פותחת תיקייה, גרירה מעבירה (עם Ctrl: מוסיפה), לחיצה ימנית לפעולות";
   }
 
-  function setDisabled(gs, off) {
+  // השבתה של גארד לא מחובר לא תגיע אליו עכשיו (מחשב כבוי, או רשומה של התקנה ישנה): מזהירים לפני ששומרים.
+  function confirmOffline(list) {
+    const away = list.filter(staleOf);
+    if (!away.length) return true;
+    const twins = data.guards.filter(g => !removedOf(g) && !staleOf(g) && !list.includes(g) &&
+      away.some(x => x.account === g.account && x.name === g.name));
+    return confirm((away.length === 1 ? "הגארד הזה לא מחובר כרגע:" : "הגארדים האלה לא מחוברים כרגע:") + "\n" +
+      away.map(g => "• " + titleOf(g) + " (נראה לאחרונה: " + fmtTime(g.lastSeen) + ")").join("\n") +
+      "\n\nההשבתה תישמר, אבל תיכנס לתוקף רק כשהגארד יתחבר שוב. אם המחשב דולק ומחובר לאינטרנט, כנראה זו רשומה של התקנה ישנה, " +
+      "וצריך לחבר את הגארד שבמחשב מחדש: לוח הבקרה שלו ← \"חיבור לחשבון\"." +
+      (twins.length ? "\n\nשימו לב: יש ברשימה גארד באותו שם שכן מחובר: " + twins.map(titleOf).join(", ") + ". אולי התכוונתם אליו." : "") +
+      "\n\nלהשבית בכל זאת?");
+  }
+  async function setDisabled(gs, off) {
+    if (off) { await refresh(); gs = gs.map(g => gmap[g.id]).filter(Boolean); } // הדף אולי פתוח הרבה זמן: בודקים מצב עדכני
     const list = gs.filter(g => canToggle(g) && (g.disabled === true) !== off);
+    if (!list.length || (off && !confirmOffline(list))) return;
     return act((off ? "הושבתו: " : "הופעלו: ") + list.map(titleOf).join(", "), list.map(g => update(g, disabledPatch(off))));
   }
   function unfile(gs) {
